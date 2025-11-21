@@ -1,0 +1,584 @@
+---
+title: "Both year data analysis"
+author: "Indra Boving"
+date: "2023-03-13"
+output: html_document
+---
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(here)
+library(lubridate)
+library(janitor)
+```
+
+```{r}
+fct_case_when <- function(...) {
+  args <- as.list(match.call())
+  levels <- sapply(args[-1], function(f) f[[3]])  # extract RHS of formula
+  levels <- levels[!is.na(levels)]
+  factor(dplyr::case_when(...), levels=levels)
+}
+```
+
+Summarized by type: 
+
+```{r}
+all_2021_tree2shrub <- read_csv(here("processed-data", "xpp_2021_tree2shrub.csv"), show_col_types = FALSE)
+
+all_2014_tree2shrub <- read_csv(here("processed-data", "xpp_2014_tree2shrub.csv"), show_col_types = FALSE) %>% 
+  mutate(timing = time) %>% 
+  select(-time, -trip) %>% 
+  distinct() %>% 
+  mutate(year = 2014) %>% 
+  drop_na(type)
+
+both_tree2shrub <- bind_rows(all_2014_tree2shrub, all_2021_tree2shrub) %>%  
+  mutate(month_split = fct_case_when(
+    month %in% 4 & day < 15 ~ "early April", 
+    month %in% 4 & day >= 15 ~ "late April", 
+     month %in% 5 & day < 15 ~ "early May", 
+    month %in% 5 & day >= 15 ~ "late May", 
+    month %in% 6 & day < 15 ~ "early June", 
+    month %in% 6 & day >= 15 ~ "late June", 
+    month %in% 7 & day < 15 ~ "early July", 
+    month %in% 7 & day >= 15 ~ "late July", 
+    month %in% 8 & day < 15 ~ "early August", 
+    month %in% 8 & day >= 15 ~ "late August",
+    month %in% 9 & day < 15 ~ "early Sept.", 
+    month %in% 9 & day >= 15 ~ "late Sept.", 
+    month %in% 10 & day < 15 ~ "early Oct.", 
+    month %in% 10 & day >= 15 ~ "late Oct.", 
+   # month %in% 4 & day >= 15 ~ "late April", 
+    TRUE ~ "month"
+  )) 
+
+both_tree2shrub_wide <- both_tree2shrub %>% 
+  select(-date) %>% 
+  pivot_wider(names_from = "timing", 
+              values_from = c("mpa_mean", "mpa_sd", "mpa_se"))
+```
+
+Summarized by spp: 
+
+```{r}
+# all_2020_spp <- all_2021_spp <- read_csv(here("processed-data", "xpp_2020_spp.csv"), show_col_types = FALSE) %>% 
+#   mutate(species = spp) %>% 
+#   select(-spp)
+#   
+all_2021_spp <- read_csv(here("processed-data", "xpp_2021_spp.csv"), show_col_types = FALSE) %>% 
+  mutate(species = spp) %>% 
+  select(-spp)
+
+all_2014_spp<- read_csv(here("processed-data", "xpp_2014_spp.csv"), show_col_types = FALSE) %>% 
+  mutate(timing = time) %>% 
+  select(-time, -trip) %>% 
+  distinct() %>% 
+  mutate(year = 2014,
+         )%>% 
+  drop_na(type)
+
+both_spp <- bind_rows(all_2014_spp, all_2021_spp) %>% 
+  mutate(species = tolower(species))
+
+
+both_spp_wide <- both_spp %>% 
+  select(-date) %>% 
+  pivot_wider(names_from = "timing", 
+              values_from = c("mpa_mean", "mpa_sd", "mpa_se"))
+```
+
+Now visualize!
+
+From Feb. 2023 meeting: Rate of change. Scattarplot of trees/shrubs with time and Predawn–  How do shrub and tree slopes differ? Get 2014 we see a plunge and more gradual in 2021- but reach the same seasonal low.
+
+```{r}
+both_tree2shrub %>% 
+  filter(timing == "predawn") %>% 
+  drop_na(type) %>% 
+  ggplot(aes(y = mpa_mean, 
+             x = date, 
+             color = type)) +
+  geom_smooth(method = "lm", se = F) +
+  geom_jitter()+
+  facet_wrap(~year, scales = "free_x") +
+  labs(y = "Predawn", 
+       x = "Date")
+
+both_spp %>% 
+  filter(timing == "predawn") %>% 
+  drop_na(type) %>% 
+  ggplot(aes(y = mpa_mean, 
+             x = date, 
+             color = species)) +
+  geom_smooth(method = "lm", se = F) +
+  geom_jitter()+
+  facet_wrap(~year, scales = "free_x") +
+  labs(y = "Predawn", 
+       x = "Date")
+```
+
+```{r}
+both_tree2shrub %>% 
+  filter(timing == "midday") %>% 
+  drop_na(type) %>% 
+  ggplot(aes(y = mpa_mean, 
+             x = date, 
+             color = type)) +
+  geom_smooth(method = "lm", se = F) +
+  geom_jitter()+
+  facet_wrap(~year, scales = "free_x") +
+  labs(y = "Middays", 
+       x = "Date")
+
+both_spp %>% 
+  filter(timing == "midday") %>% 
+  drop_na(type) %>% 
+  ggplot(aes(y = mpa_mean, 
+             x = date, 
+             color = species)) +
+  geom_smooth(method = "lm", se = F) +
+  geom_jitter()+
+  facet_wrap(~year, scales = "free_x") +
+  labs(y = "Midday", 
+       x = "Date")
+
+
+both_spp %>% 
+   filter(timing == "midday") %>% 
+  ggplot(aes(y = mpa_mean, 
+             x = month, 
+             color = as.factor(year)))+
+  geom_smooth(method = "lm", se = F) +
+  geom_jitter()+
+  facet_wrap(~species, scales = "free_x") +
+  labs(y = "Midday", 
+       x = "Date")
+```
+Hydroscapes: 
+
+```{r}
+both_tree2shrub_wide  %>% 
+  ggplot(aes(x = mpa_mean_predawn, 
+             y = mpa_mean_midday, 
+             color = type)) +
+  geom_jitter()+
+  facet_wrap(~type, scales = "free") +
+  labs(x = "Predawn", 
+       y = "Midday") +
+  geom_abline()
+  
+
+both_spp_wide  %>% 
+  ggplot(aes(x = mpa_mean_predawn, 
+             y = mpa_mean_midday, 
+             color = type, 
+             shape = as.factor(year))) +
+  geom_jitter()+
+  facet_wrap(~species, scales = "free") +
+  labs(x = "Predawn", 
+       y = "Midday") +
+  geom_abline()
+  
+```
+#Recreate Fig. 1 (both years, pds)
+
+```{r}
+both_tree2shrub %>% 
+  filter(timing == "predawn", 
+         month > 6
+        # site == 1
+         ) %>% 
+  #filter(year == 2021) %>% 
+ggplot(aes(y = mpa_mean
+          , 
+            #x = week,
+           x = month_split, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mpa_mean- mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) +
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5, size = 16),
+        axis.text.y = element_text(size = 12), 
+         axis.title.y = element_text(size= 16)) +
+  facet_wrap(~year, scales = "free_x")+
+  labs(x = "", 
+       y = "Predawn leaf water potential (MPa)", 
+       fill = "")
+```
+
+```{r}
+both_tree2shrub %>% 
+  filter(timing == "midday", 
+         month > 6
+        # site == 1
+         ) %>% 
+  #filter(year == 2021) %>% 
+ggplot(aes(y = mpa_mean
+          , 
+            #x = week,
+           x = month_split, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mpa_mean- mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) +
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5, size = 16),
+        axis.text.y = element_text(size = 12), 
+         axis.title.y = element_text(size= 16)) +
+  facet_wrap(~year, scales = "free_x")+
+  labs(x = "", 
+       y = "Midday leaf water potential (MPa)", 
+       fill = "")
+```
+```{r}
+both_tree1shrub_wide_diff <- both_tree2shrub_wide %>% 
+  group_by(year, month_split, type) %>% 
+  mutate(diff = mpa_mean_predawn-mpa_mean_midday, 
+         se_diff = plotrix::std.error(diff), 
+         mean_diff = mean(diff)) 
+
+both_tree1shrub_wide_diff %>% 
+  filter(#year == 2021, 
+        month > 6
+         ) %>% 
+ # select(-mpa_se, -mpa_mean) %>% 
+ggplot(aes(y = mean_diff, 
+            #x = week,
+           x = month_split, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mean_diff- se_diff, 
+                    ymax= mean_diff + se_diff,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) + 
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, size = 16),
+        axis.text.y = element_text(size = 12), 
+         axis.title.y = element_text(size= 16), 
+        strip.background =element_rect(fill = "white"),
+        strip.text.x = element_text(size = 16)
+        ) +
+  scale_y_continuous(breaks = c(0, .2, .4, .6, .8, 1.0, 1.2, 1.4))+
+  facet_wrap(~year, scales = "free_x") +
+  labs(x = "", 
+       y = "Predawn - Middays (MPa)", 
+       fill = "Type")
+```
+
+```{r}
+model <- aov(score ~ technique, data = data)
+
+m1 <- aov(mpa_mean ~ timing + year + species, data = both_spp)
+summary(m1)
+
+
+pd_df <- both_spp %>% 
+  filter(timing == "predawn") 
+
+m2 <- aov(mpa_mean ~ year*species, data = both_spp)
+summary(m2)
+
+
+md_df <- both_spp %>% 
+  filter(timing == "midday") %>% 
+  mutate(doy = yday(date))
+
+m3 <- aov(lm(mpa_mean ~ month*year + species*month, data = md_df))
+summary(m3)
+
+# Obtain slopes
+m3$coefficients
+
+#install.packages("lsmeans")
+#library(lsmeans)
+
+m.lst <- lstrends(m3, c("year"), var="month")
+pairs(m.lst)
+
+lm(mpa_mean[abco]~month[abco], data = md_df)
+```
+
+#Are the slopes of water potentials over time different across years for any species? 
+
+#Middays
+
+
+```{r}
+md_df <- both_spp %>% 
+  filter(timing == "midday") %>% 
+  mutate(doy = yday(date))
+```
+
+
+```{r}
+md_df%>% 
+   filter(timing == "midday") %>% 
+  ggplot(aes(y = mpa_mean, 
+             x = doy, 
+             color = as.factor(year)))+
+  geom_smooth(method = "lm", se = F) +
+  geom_jitter()+
+  facet_wrap(~species, scales = "free_x") +
+  labs(y = "Midday", 
+       x = "Date")
+```
+
+
+```{r}
+
+m4 <- lm(mpa_mean ~ doy*year*species, data = md_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ #doy*year 
+         + doy*species 
+         + year*species
+         , data = md_df)
+summary(aov(m5))
+
+anova(m4, m5)
+```
+
+
+```{r}
+abco_df <- md_df %>% 
+  filter(species == "abco")
+
+m4 <- lm(mpa_mean ~ doy*year, data = abco_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = abco_df)
+summary(aov(m5))
+
+anova(m4, m5)
+AIC(m4, m5)
+```
+
+#NO SIG difference in slopes for ABCO: 
+
+
+```{r}
+ceco_df <- md_df %>% 
+  filter(species == "ceco")
+
+m4 <- lm(mpa_mean ~ doy*year, data = ceco_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = ceco_df)
+summary(aov(m5))
+
+anova(m4, m5)
+AIC(m4, m5)
+```
+#NO SIG difference in slopes for CADE
+
+```{r}
+cade_df <- md_df %>% 
+  filter(species == "cade")
+
+m4 <- lm(mpa_mean ~ doy*year, data = cade_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = cade_df)
+summary(aov(m5))
+
+anova(m4, m5)
+AIC(m4, m5)
+```
+#NO SIG difference in slopes for CADE
+
+```{r}
+arpa_df <- md_df %>% 
+  filter(species == "arpa")
+
+m4 <- lm(mpa_mean ~ doy*year, data = arpa_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = arpa_df)
+summary(aov(m5))
+
+anova(m4, m5)
+AIC(m4, m5)
+```
+#NO SIG difference in slope between years for ARPA
+
+#--------
+
+
+#Predawns
+
+```{r}
+pd_df <- both_spp %>% 
+  filter(timing == "predawn") %>% 
+  mutate(doy = yday(date))
+```
+
+
+```{r}
+pd_df%>% 
+  # filter(timing == "midday") %>% 
+  ggplot(aes(y = mpa_mean, 
+             x = doy, 
+             color = as.factor(year)))+
+  geom_smooth(method = "lm", se = F) +
+  geom_jitter()+
+  facet_wrap(~species, scales = "free_x") +
+  labs(y = "Midday", 
+       x = "Date")
+```
+
+
+```{r}
+
+m4 <- lm(mpa_mean ~ doy*year*species, data = pd_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ #doy*year 
+         + doy*species 
+         + year*species
+         , data = pd_df)
+summary(aov(m5))
+
+anova(m4, m5)
+```
+#NO overall
+
+```{r}
+abco_df <- pd_df %>% 
+  filter(species == "abco")
+
+m4 <- lm(mpa_mean ~ doy*year, data = abco_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = abco_df)
+summary(aov(m5))
+
+anova(m4, m5)
+```
+
+#NO ABCO
+
+
+```{r}
+ceco_df <- pd_df %>% 
+  filter(species == "ceco")
+
+m4 <- lm(mpa_mean ~ doy*year, data = ceco_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = ceco_df)
+summary(aov(m5))
+
+anova(m4, m5)
+```
+#NO CADE
+
+```{r}
+cade_df <- pd_df %>% 
+  filter(species == "cade")
+
+m4 <- lm(mpa_mean ~ doy*year, data = cade_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = cade_df)
+summary(aov(m5))
+
+anova(m4, m5)
+
+```
+#NO CADE
+
+```{r}
+arpa_df <- pd_df %>% 
+  filter(species == "arpa")
+
+m4 <- lm(mpa_mean ~ doy*year, data = arpa_df)
+summary(aov(m4))
+
+m5 <- lm(mpa_mean ~ doy + year, data = arpa_df)
+summary(aov(m5))
+
+anova(m4, m5)
+AIC(m4, m5)
+```
+#NO ARPA
+
+
+"We started with a three way interaction and best fit model had only two-way interaction, so species 
+
+"interactions between year and doy were not significant in a model
+
+"We fit model with a three-way interaction, this term was not significant so there was no difference in slopes between years for each species. the best model was..."
+
+Example: 
+
+```{r}
+library(lsmeans)
+m.interaction <- lm(Sepal.Length ~ Petal.Width*Species, data = iris)
+anova(m.interaction)
+ # Analysis of Variance Table
+ # 
+ # Response: Sepal.Length
+ #                      Df Sum Sq Mean Sq  F value Pr(>F)    
+ # Petal.Width           1 68.353  68.353 298.0784 <2e-16 ***
+ # Species               2  0.035   0.017   0.0754 0.9274    
+ # Petal.Width:Species   2  0.759   0.380   1.6552 0.1947    
+ # Residuals           144 33.021   0.229                    
+ # ---
+ # Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+# Obtain slopes
+m.interaction$coefficients
+m.lst <- lstrends(m.interaction, "Species", var="Petal.Width")
+ # Species    Petal.Width.trend        SE  df   lower.CL upper.CL
+ # setosa             0.9301727 0.6491360 144 -0.3528933 2.213239
+ # versicolor         1.4263647 0.3459350 144  0.7425981 2.110131
+ # virginica          0.6508306 0.2490791 144  0.1585071 1.143154
+
+# Compare slopes
+pairs(m.lst)
+ # contrast                 estimate        SE  df t.ratio p.value
+ # setosa - versicolor    -0.4961919 0.7355601 144  -0.675  0.7786
+ # setosa - virginica      0.2793421 0.6952826 144   0.402  0.9149
+ # versicolor - virginica  0.7755341 0.4262762 144   1.819  0.1669
+```
+
+
+
+```{r}
+#Are the slopes different across years? 
+df_2014 <- both_spp %>% 
+  filter(year == 2014)
+
+df_2021 <- both_spp %>% 
+  filter(year == 2021)
+
+lm14 <- lm(mpa_mean ~ month + species, data = df_2014)
+
+lm21 <- lm(mpa_mean ~ month + species, data = df_2021)
+
+aov1 <- anova(lm14, lm21)
+
+```
+
+
+

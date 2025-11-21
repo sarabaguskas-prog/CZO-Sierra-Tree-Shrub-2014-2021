@@ -1,0 +1,227 @@
+---
+title: "mama plot"
+author: "Indra Boving"
+date: "2025-10-24"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+# ---- packages ----
+library(tidyverse)
+library(broom)
+library(AICcmodavg)
+library(mgcv)       # for GAMs
+library(glue)
+library(here)
+
+# ---- data ----
+# Adjust the path if your file lives elsewhere
+dat <- read.csv(here("raw-data", "mama-plot-thru-trip8-4R.csv")) %>%
+  mutate(
+    species = factor(spp),
+    psi_pd  = avgprexpp,
+    gsw     = avgcond
+  ) %>%
+  drop_na(psi_pd, gsw, species)
+
+# Quick look
+# glimpse(dat)
+# summary(dat)
+
+# ---- candidate models ----
+# 1) Linear with interaction (different slopes)
+m_lin_int  <- lm(gsw ~ psi_pd * species, data = dat)
+
+#   Companion model with no interaction (common slope, different intercepts)
+m_lin_noint <- lm(gsw ~ psi_pd + species, data = dat)
+
+# 2) Quadratic polynomial with interaction (different curvature by species)
+m_quad_int <- lm(gsw ~ poly(psi_pd, 2, raw = TRUE) * species, data = dat)
+
+#   Companion quadratic with no interaction (shared curve shape, different intercepts)
+m_quad_noint <- lm(gsw ~ poly(psi_pd, 2, raw = TRUE) + species, data = dat)
+
+# 3) GAM: species-specific smooths vs shared smooth
+#    keep k small to avoid overfit; tweak if you have many points
+m_gam_by   <- gam(gsw ~ s(psi_pd, by = species, k = 4) + species, data = dat, method = "REML")
+m_gam_shared <- gam(gsw ~ s(psi_pd, k = 4) + species, data = dat, method = "REML")
+
+# ---- model selection by AICc (works for lm + gam mixed) ----
+library(dplyr)
+
+# candidate models list you already created above:
+# cand <- list(
+#   lin_int = m_lin_int, lin_noint = m_lin_noint,
+#   quad_int = m_quad_int, quad_noint = m_quad_noint,
+#   gam_by = m_gam_by, gam_shared = m_gam_shared
+# )
+
+n_obs <- nrow(dat)
+
+aicc_row <- function(mod, name, n) {
+  ll  <- logLik(mod)
+  k   <- attr(ll, "df")                 # number of estimated params
+  aic <- AIC(mod)
+  aicc <- aic + (2 * k * (k + 1)) / (n - k - 1)
+  tibble(
+    Modname = name,
+    class   = class(mod)[1],
+    k       = k,
+    logLik  = as.numeric(ll),
+    AIC     = aic,
+    AICc    = aicc
+  )
+}
+
+aictab_df <- bind_rows(
+  lapply(names(cand), function(nm) aicc_row(cand[[nm]], nm, n_obs))
+) %>% arrange(AICc)
+
+print(aictab_df)
+
+best_name  <- aictab_df$Modname[1]
+best_model <- cand[[best_name]]
+message(sprintf("Best model by AICc: %s", best_name))
+
+# ---- do curves differ by species? (formal test) ----
+if (best_name == "lin_int") {
+  curve_test <- anova(cand$lin_noint, cand$lin_int)
+} else if (best_name == "quad_int") {
+  curve_test <- anova(cand$quad_noint, cand$quad_int)
+} else if (best_name == "gam_by") {
+  curve_test <- anova(cand$gam_shared, cand$gam_by, test = "Chisq")
+} else if (best_name == "lin_noint") {
+  curve_test <- anova(cand$lin_noint, cand$lin_int)
+} else if (best_name == "quad_noint") {
+  curve_test <- anova(cand$quad_noint, cand$quad_int)
+} else { # gam_shared
+  curve_test <- anova(cand$gam_shared, cand$gam_by, test = "Chisq")
+}
+print(curve_test)
+
+curve_p <- tryCatch({
+  if (inherits(best_model, "gam")) {
+    as.numeric(curve_test$`Pr(>Chi)`[nrow(curve_test)])
+  } else {
+    as.numeric(curve_test$`Pr(>F)`[2])
+  }
+}, error = function(e) NA_real_)
+
+different_str <- if (!is.na(curve_p) && curve_p < 0.05) "Yes" else "No"
+
+# ---- predictions + plot (unchanged from before) ----
+newdat <- dat %>%
+  group_by(species) %>%
+  summarise(xmin = min(psi_pd), xmax = max(psi_pd), .groups = "drop") %>%
+  group_by(species) %>%
+  do(tibble(species = .$species, psi_pd = seq(.$xmin, .$xmax, length.out = 200))) %>%
+  ungroup()
+
+pred <- as_tibble(predict(best_model, newdata = newdat, se.fit = TRUE)) %>%
+  transmute(fit = fit, se = se.fit)
+
+plotdat <- bind_cols(newdat, pred) %>%
+  mutate(lwr = fit - 1.96 * se, upr = fit + 1.96 * se)
+
+library(ggplot2)
+p <- ggplot(dat, aes(x = psi_pd, y = gsw, color = species)) +
+  geom_point(size = 2.8, alpha = 0.9) +
+  geom_ribbon(
+    data = plotdat,
+    aes(y = fit, ymin = lwr, ymax = upr, fill = species),
+    inherit.aes = FALSE, alpha = 0.20, color = NA
+  ) +
+  geom_line(data = plotdat, aes(y = fit), size = 1.1) +
+  labs(
+    x = expression("Avg. predawn " * Psi[pd] * " (MPa)"),
+    y = expression("Avg. stomatal conductance (mol H"[2] * "O m"^-2 * " s"^-1 * ")"),
+    color = "Species", fill = "Species",
+    title = "Stomatal conductance vs predawn water potential",
+    subtitle = sprintf("Best model: %s  •  Curves different by species? %s (p = %.3f)",
+                       best_name, different_str, curve_p)
+  ) +
+  theme_classic(base_size = 14) +
+  theme(legend.position = "top")
+
+print(p)
+# ggsave("gsw_vs_psipd_best_model.png", p, width = 7.5, height = 5.2, dpi = 300)
+
+
+
+# Extract p-value and decision string
+curve_p <- tryCatch({
+  if (inherits(best_model, "gam")) {
+    # anova.gam returns a table; take last row p-value
+    as.numeric(curve_test$`Pr(>Chi)`[nrow(curve_test)])
+  } else {
+    as.numeric(curve_test$`Pr(>F)`[2])
+  }
+}, error = function(e) NA_real_)
+
+different_str <- if (!is.na(curve_p) && curve_p < 0.05) "Yes" else "No"
+
+# ---- predictions for visualization ----
+newdat <- dat %>%
+  group_by(species) %>%
+  summarise(xmin = min(psi_pd), xmax = max(psi_pd), .groups = "drop") %>%
+  group_by(species) %>%
+  do({
+    tibble(
+      species = .$species,
+      psi_pd = seq(.$xmin, .$xmax, length.out = 200)
+    )
+  }) %>% ungroup()
+
+pred <- if (inherits(best_model, "gam")) {
+  as_tibble(predict(best_model, newdata = newdat, se.fit = TRUE)) %>%
+    transmute(fit = fit, se = se.fit)
+} else {
+  as_tibble(predict(best_model, newdata = newdat, se.fit = TRUE)) %>%
+    transmute(fit = fit, se = se.fit)
+}
+
+plotdat <- bind_cols(newdat, pred) %>%
+  mutate(
+    lwr = fit - 1.96 * se,
+    upr = fit + 1.96 * se
+  )
+
+# ---- nice visualization ----
+p <- ggplot(dat, aes(x = psi_pd, y = gsw, color = species)) +
+  geom_point(size = 2.8, alpha = 0.9) +
+  geom_ribbon(
+    data = plotdat,
+    aes(y = fit, ymin = lwr, ymax = upr, fill = species),
+    inherit.aes = FALSE, alpha = 0.20, color = NA
+  ) +
+  geom_line(data = plotdat, aes(y = fit), size = 1.1) +
+  scale_x_continuous(expand = expansion(mult = 0.02)) +
+  scale_y_continuous(expand = expansion(mult = 0.05)) +
+  labs(
+    x = expression("Avg. predawn " * Psi[pd] * " (MPa)"),
+    y = expression("Avg. stomatal conductance (mol H"[2] * "O m"^-2 * " s"^-1 * ")"),
+    color = "Species", fill = "Species",
+    title = "Stomatal conductance vs predawn water potential",
+    subtitle = glue("Best model: {best_name}  •  Curves different by species? {different_str} (p = {formatC(curve_p, format='f', digits=3)})")
+  ) +
+  theme_classic(base_size = 14) +
+  theme(
+    legend.position = "top",
+    legend.title = element_text(size = 12),
+    legend.text  = element_text(size = 11)
+  )
+
+print(p)
+
+# ---- save if you like ----
+# ggsave("gsw_vs_psipd_best_model.png", p, width = 7.5, height = 5.2, dpi = 300)
+
+```
+
+
+
+

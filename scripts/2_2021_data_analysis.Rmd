@@ -1,0 +1,502 @@
+---
+title: "tree2shrub figures 2020"
+author: "Indra Boving"
+date: "2023-01-19"
+output: html_document
+---
+
+```{r}
+library(tidyverse)
+library(here)
+library(lubridate)
+library(janitor)
+```
+
+
+```{r}
+fct_case_when <- function(...) {
+  args <- as.list(match.call())
+  levels <- sapply(args[-1], function(f) f[[3]])  # extract RHS of formula
+  levels <- levels[!is.na(levels)]
+  factor(dplyr::case_when(...), levels=levels)
+}
+```
+
+#2021 data: 
+
+```{r}
+mpa_2021_df <- read_csv(here("raw-data", "field_data_2020_2021.csv"), show_col_types = FALSE) %>% 
+  filter(year == 2021) %>% 
+  select(year, spp, month, predawn, midday, type, date, unique_id) %>% 
+  drop_na(year) %>% 
+  mutate(month_char = month(date,label=TRUE), 
+         day = day(date)) %>%  
+  mutate(month_split = fct_case_when(
+    month %in% 4 & day < 15 ~ "early April", 
+    month %in% 4 & day >= 15 ~ "late April", 
+     month %in% 5 & day < 15 ~ "early May", 
+    month %in% 5 & day >= 15 ~ "late May", 
+    month %in% 6 & day < 15 ~ "early June", 
+    month %in% 6 & day >= 15 ~ "late June", 
+    month %in% 7 & day < 15 ~ "early July", 
+    month %in% 7 & day >= 15 ~ "late July", 
+    month %in% 8 & day < 15 ~ "early August", 
+    month %in% 8 & day >= 15 ~ "late August",
+    month %in% 9 & day < 15 ~ "early Sept.", 
+    month %in% 9 & day >= 15 ~ "late Sept.", 
+    month %in% 10 & day < 15 ~ "early Oct.", 
+    month %in% 10 & day >= 15 ~ "late Oct.", 
+   # month %in% 4 & day >= 15 ~ "late April", 
+    TRUE ~ "month"
+  )) %>% 
+  pivot_longer(cols = c(midday, predawn), names_to = "timing", values_to = "mpa") %>% 
+  drop_na(mpa)%>% 
+   filter(!spp %in% c("QUKE", "PIJE")) 
+```
+
+- summarize by type (tree vs. shrub)
+
+```{r}
+mpa_2021_summarized <- mpa_2021_df  %>% 
+  select(-spp) %>% 
+  group_by(month_split, year, type, timing) %>% 
+ # select(-month_char) %>% 
+  mutate(mpa_se = plotrix::std.error(mpa), 
+         mpa_sd = sd(mpa, na.rm = T),
+         mpa_mean = mean(mpa)) %>% 
+  select(-mpa) %>% 
+  distinct()
+
+write_csv(mpa_2021_summarized, here("processed-data", "xpp_2021_tree2shrub.csv"))
+```
+
+- summarize by species
+
+```{r}
+mpa_2021_summarized_spp <- mpa_2021_df %>% 
+  group_by(month_split, spp, timing) %>% 
+ # select(-month_char) %>% 
+  mutate(mpa_se = plotrix::std.error(mpa), 
+         mpa_sd = sd(mpa, na.rm = T),
+         mpa_mean = mean(mpa)) %>% 
+  filter(!spp %in% c("QUKE", "PIJE")) %>% 
+  select(-mpa) %>% 
+  distinct()
+
+write_csv(mpa_2021_summarized_spp, here("processed-data", "xpp_2021_spp.csv"))
+```
+
+#2020 data: 
+
+- summarize by type (tree vs. shrub)
+
+```{r}
+mpa_2020_df <-read_csv(here("raw-data", "field.summer.2020.csv"), show_col_types = FALSE) %>%
+  clean_names()  %>%
+  select(spp, date, predawn, midday, type, location, site) %>% 
+  mutate(date = mdy(date), 
+         month = month(date),
+         year = year(date),
+         month_char = month(date,label=TRUE), 
+         day = day(date)) %>%  
+  mutate(month_split = fct_case_when(
+    month %in% 4 & day < 15 ~ "early April", 
+    month %in% 4 & day >= 15 ~ "late April", 
+     month %in% 5 & day < 15 ~ "early May", 
+    month %in% 5 & day >= 15 ~ "late May", 
+    month %in% 6 & day < 15 ~ "early June", 
+    month %in% 6 & day >= 15 ~ "late June", 
+    month %in% 7 & day < 15 ~ "early July", 
+    month %in% 7 & day >= 15 ~ "late July", 
+    month %in% 8 & day < 15 ~ "early August", 
+    month %in% 8 & day >= 15 ~ "late August",
+    month %in% 9 & day < 15 ~ "early Sept.", 
+    month %in% 9 & day >= 15 ~ "late Sept.", 
+    month %in% 10 & day < 15 ~ "early Oct.", 
+    month %in% 10 & day >= 15 ~ "late Oct.", 
+   # month %in% 4 & day >= 15 ~ "late April", 
+    TRUE ~ "month"
+  )) %>% 
+  pivot_longer(cols = c(midday, predawn), names_to = "timing", values_to = "mpa") %>% 
+  drop_na(mpa) %>% 
+  filter(year == 2020)
+
+mpa_2020_summarized <- mpa_2020_df %>% 
+  group_by(month_split, year, type, timing, site) %>% 
+ # select(-month_char) %>% 
+  mutate(mpa_se = plotrix::std.error(mpa), 
+         mpa_se = sd(mpa, na.rm = T),
+         mpa_mean = mean(mpa, na.rm = T)) %>% 
+  filter(!spp %in% c("QUKE", "PIJE")) 
+
+write_csv(mpa_2020_summarized, here("processed-data", "xpp_2020_all.csv"))
+```
+
+#Visualize to match 2014 figures: 
+
+#### 2021 Middays trees vs. shrubs
+
+```{r}
+mpa_2021_summarized %>% 
+  filter(timing == "midday", 
+        # site == 1
+         ) %>% 
+  filter(year == 2021) %>% 
+ggplot(aes(y = mpa_mean
+          , 
+            #x = week,
+           x = month_split, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mpa_mean- mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) +
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5, size = 16),
+        axis.text.y = element_text(size = 12), 
+         axis.title.y = element_text(size= 16)) +
+  labs(x = "", 
+       y = "Midday leaf water potential (MPa)", 
+       fill = "")
+
+summary(mpa_2021_summarized)
+```
+
+With significance shown (thanks chatGPT)
+
+```{r}
+# --- 1) Filter raw data
+mpa_midday <- mpa_2021_df %>%
+  filter(year == 2021, timing == "midday")
+
+# --- 2) Compute means & SE for plotting
+plot_df <- mpa_midday %>%
+  group_by(month_split, type) %>%
+  summarise(
+    mpa_mean = mean(mpa, na.rm = TRUE),
+    mpa_sd   = sd(mpa, na.rm = TRUE),
+    n        = n(),
+    mpa_se   = mpa_sd / sqrt(n),
+    .groups  = "drop"
+  )
+
+# --- 3) Compute p-values (trees vs shrubs per month_split)
+pvals_df <- mpa_midday %>%
+  group_by(month_split) %>%
+  filter(n_distinct(type) == 2) %>%
+  summarise(
+    ttest = list(t.test(mpa ~ type)), .groups = "drop"
+  ) %>%
+  mutate(
+    p_value = map_dbl(ttest, ~ .x$p.value),
+    sig_label = case_when(
+      p_value < 0.001 ~ "***",
+      p_value < 0.01  ~ "**",
+      p_value < 0.05  ~ "*",
+      TRUE            ~ ""
+    )
+  ) %>%
+  # get the min y for each month to put stars underneath bars
+  left_join(
+    plot_df %>%
+      group_by(month_split) %>%
+      summarise(min_y = min(mpa_mean - mpa_se, na.rm = TRUE), .groups = "drop"),
+    by = "month_split"
+  ) %>%
+  mutate(y_pos = min_y - 0.2)   # offset downward; adjust as needed
+
+# --- 4) Plot
+ggplot(plot_df, aes(x = month_split, y = mpa_mean, fill = type)) +
+  geom_bar(position = position_dodge(width = 0.9),
+           stat = "identity", colour = "black") +
+  geom_errorbar(aes(ymin = mpa_mean - mpa_se, ymax = mpa_mean + mpa_se),
+                width = 0.3, position = position_dodge(width = 0.9)) +
+  geom_text(data = pvals_df,
+            aes(x = month_split, y = y_pos, label = sig_label),
+            inherit.aes = FALSE, vjust = 1) +  # vjust=1 makes text sit below the y_pos
+  scale_fill_manual(values = c("white", "darkgrey")) +
+  labs(x = "", y = "Midday leaf water potential (MPa)", fill = "") +
+  theme(
+    axis.text.x  = element_text(angle = 45, vjust = 0.5, size = 16),
+    axis.text.y  = element_text(size = 12),
+    axis.title.y = element_text(size = 16)
+  )
+
+```
+
+
+#### 2021 Predawns, trees vs. shrubs
+
+```{r}
+mpa_2021_summarized %>% 
+  filter(timing == "predawn") %>% 
+ggplot(aes(y = mpa_mean, 
+            #x = week,
+           x = month_split, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mpa_mean - mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) +
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5, size = 16),
+        axis.text.y = element_text(size = 12), 
+         axis.title.y = element_text(size= 16)) +
+  labs(x = "", 
+       y = "Predawn leaf water potential (MPa)", 
+       fill = "") +
+  coord_equal()
+```
+
+With signifiance: 
+
+```{r}
+# --- 1) Filter raw data
+mpa_midday <- mpa_2021_df %>%
+  filter(year == 2021, timing == "predawn")
+
+# --- 2) Compute means & SE for plotting
+plot_df <- mpa_midday %>%
+  group_by(month_split, type) %>%
+  summarise(
+    mpa_mean = mean(mpa, na.rm = TRUE),
+    mpa_sd   = sd(mpa, na.rm = TRUE),
+    n        = n(),
+    mpa_se   = mpa_sd / sqrt(n),
+    .groups  = "drop"
+  )
+
+# --- 3) Compute p-values (trees vs shrubs per month_split)
+pvals_df <- mpa_midday %>%
+  group_by(month_split) %>%
+  filter(n_distinct(type) == 2) %>%
+  summarise(
+    ttest = list(t.test(mpa ~ type)), .groups = "drop"
+  ) %>%
+  mutate(
+    p_value = map_dbl(ttest, ~ .x$p.value),
+    sig_label = case_when(
+      p_value < 0.001 ~ "***",
+      p_value < 0.01  ~ "**",
+      p_value < 0.05  ~ "*",
+      TRUE            ~ ""
+    )
+  ) %>%
+  # get the min y for each month to put stars underneath bars
+  left_join(
+    plot_df %>%
+      group_by(month_split) %>%
+      summarise(min_y = min(mpa_mean - mpa_se, na.rm = TRUE), .groups = "drop"),
+    by = "month_split"
+  ) %>%
+  mutate(y_pos = min_y - 0.2)   # offset downward; adjust as needed
+
+# --- 4) Plot
+ggplot(plot_df, aes(x = month_split, y = mpa_mean, fill = type)) +
+  geom_bar(position = position_dodge(width = 0.9),
+           stat = "identity", colour = "black") +
+  geom_errorbar(aes(ymin = mpa_mean - mpa_se, ymax = mpa_mean + mpa_se),
+                width = 0.3, position = position_dodge(width = 0.9)) +
+  geom_text(data = pvals_df,
+            aes(x = month_split, y = y_pos, label = sig_label),
+            inherit.aes = FALSE, vjust = 1) +  # vjust=1 makes text sit below the y_pos
+  scale_fill_manual(values = c("white", "darkgrey")) +
+  labs(x = "", y = "Predawn leaf water potential (MPa)", fill = "") +
+  theme(
+    axis.text.x  = element_text(angle = 45, vjust = 0.5, size = 16),
+    axis.text.y  = element_text(size = 12),
+    axis.title.y = element_text(size = 16)
+  )
+
+```
+
+####2021 Middays, end of Summer (match 2014 figs):
+
+```{r}
+df <- mpa_2021_df %>% 
+  filter(timing == "midday") %>% 
+  filter(month %in% c(7,8,9,10)) %>% 
+  select(-spp) %>% 
+  group_by(month_char, year, type, timing) %>% 
+ # select(-month_char) %>% 
+  mutate(mpa_se = plotrix::std.error(mpa), 
+         mpa_sd = sd(mpa, na.rm = T),
+         mpa_mean = mean(mpa)) %>% 
+  select(-mpa) %>% 
+  distinct()
+
+df %>% 
+ggplot(aes(y = mpa_mean, 
+           x = month_char, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), 
+           stat="identity", 
+           colour = "black") +
+  geom_errorbar(aes(ymin= mpa_mean - mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_char), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) + 
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5, size = 16),
+        axis.text.y = element_text(size = 12), 
+         axis.title.y = element_text(size= 16)) +
+  labs(x = "", 
+       y = "Midday leaf water potential (MPa)" ) +
+  coord_equal()
+```
+```{r}
+library(dplyr)
+library(ggplot2)
+library(purrr)
+
+# --- Build the same summary df you use for plotting
+df <- mpa_2021_df %>% 
+  filter(timing == "midday") %>% 
+  filter(month %in% c(7, 8, 9, 10)) %>% 
+  select(-spp) %>% 
+  group_by(month_char, year, type, timing) %>% 
+  mutate(
+    mpa_se   = plotrix::std.error(mpa),
+    mpa_sd   = sd(mpa, na.rm = TRUE),
+    mpa_mean = mean(mpa, na.rm = TRUE)
+  ) %>% 
+  select(-mpa) %>% 
+  distinct() %>% 
+  ungroup()
+
+# --- Compute p-values directly from the raw data (Welch t-tests) per month_char
+raw_midday_subset <- mpa_2021_df %>%
+  filter(timing == "midday", month %in% c(7, 8, 9, 10))
+
+pvals_df <- raw_midday_subset %>%
+  group_by(month_char) %>%
+  filter(n_distinct(type) == 2) %>%
+  summarise(ttest = list(t.test(mpa ~ type)), .groups = "drop") %>%
+  mutate(
+    p_value = map_dbl(ttest, ~ .x$p.value),
+    sig_label = case_when(
+      p_value < 0.001 ~ "***",
+      p_value < 0.01  ~ "**",
+      p_value < 0.05  ~ "*",
+      TRUE            ~ ""
+    )
+  )
+
+# --- Compute y positions so stars sit just BELOW the bars for each month_char
+#     Use the lowest (mean - SE) across groups and subtract a small padding.
+pad <- 0.05 * diff(range(df$mpa_mean + df$mpa_se, na.rm = TRUE))  # tweak if needed
+
+star_pos <- df %>%
+  group_by(month_char) %>%
+  summarise(min_y = min(mpa_mean - mpa_se, na.rm = TRUE), .groups = "drop") %>%
+  mutate(y_pos = min_y - pad)
+
+pvals_df <- pvals_df %>% left_join(star_pos, by = "month_char")
+
+# --- Plot with stars UNDER the bars
+df %>% 
+  ggplot(aes(y = mpa_mean, x = month_char, fill = type)) +
+  geom_bar(position = position_dodge(), stat = "identity", colour = "black") +
+  geom_errorbar(aes(ymin = mpa_mean - mpa_se, ymax = mpa_mean + mpa_se),
+                width = .3, position = position_dodge(1)) +
+  geom_text(data = pvals_df,
+            aes(x = month_char, y = y_pos, label = sig_label),
+            inherit.aes = FALSE, vjust = 1) +  # vjust=1 keeps text below y_pos
+  scale_fill_manual(values = c("white", "darkgrey")) + 
+  theme(axis.text.x  = element_text(angle = 45, vjust = 0.5, size = 16),
+        axis.text.y  = element_text(size = 12), 
+        axis.title.y = element_text(size = 16)) +
+  labs(x = "", y = "Midday leaf water potential (MPa)") +
+  coord_equal()
+
+```
+
+
+#Other random viszalizations: 
+
+2021 Middays
+
+```{r}
+mpa_2021_summarized %>% 
+  filter(timing == "midday") %>% 
+  filter(year == 2021) %>% 
+ggplot(aes(y = mpa_mean, 
+            #x = week,
+           x = month_split, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mpa_mean- mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) + 
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5)) +
+  labs(x = "", 
+       y = "Midday leaf water potential (MPa)" )
+```
+2020 Middays: 
+
+```{r}
+mpa_2020_summarized %>% 
+  filter(timing == "midday") %>% 
+ggplot(aes(y = mpa_mean, 
+            #x = week,
+           x = month_split,  
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mpa_mean- mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) + 
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5)) +
+  labs(x = "", 
+       y = "Midday leaf water potential (MPa)" ) +
+  facet_wrap(~site)
+```
+
+2020 Predawns
+
+```{r}
+mpa_2020_summarized %>% 
+  filter(timing == "predawn") %>% 
+  filter(year == 2020) %>% 
+ggplot(aes(y = mpa_mean, 
+            #x = week,
+           x = month_split, 
+           fill = type)) +
+  geom_bar(position=position_dodge(), stat="identity", colour = "black") +
+  #geom_bar(position = position_dodge(), 
+         #  stat = "summary", 
+         #  fun.y = "mean") +
+  geom_errorbar(aes(ymin= mpa_mean- mpa_se, 
+                    ymax= mpa_mean + mpa_se,
+                    x = month_split), width=.3,
+                 position=position_dodge(1)) +
+ # facet_wrap(~year) +
+  scale_fill_manual(values = c("white","darkgrey")) + 
+  theme(axis.text.x = element_text(angle = 45, vjust = 0.5)) +
+  facet_wrap(~site) +
+  labs(x = "", 
+       y = "Predawn leaf water potential (MPa)" )
+```
+
